@@ -1604,6 +1604,213 @@ func TestRequiredStructFiled(t *testing.T) {
 	}
 }
 
+func TestRequiredFieldPrefixCollision(t *testing.T) {
+	t.Run("scalar field bypassed by sibling sharing prefix", func(t *testing.T) {
+		type S struct {
+			Name      string `schema:"name,required"`
+			Namespace string `schema:"namespace"`
+		}
+		var dst S
+		err := NewDecoder().Decode(&dst, map[string][]string{
+			"namespace": {"default"},
+		})
+		expected := MultiError{"name": EmptyFieldError{Key: "name"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("empty scalar field bypassed by sibling sharing prefix", func(t *testing.T) {
+		type S struct {
+			Name      string `schema:"name,required"`
+			Namespace string `schema:"namespace"`
+		}
+		var dst S
+		err := NewDecoder().Decode(&dst, map[string][]string{
+			"name":      {""},
+			"namespace": {"default"},
+		})
+		expected := MultiError{"name": EmptyFieldError{Key: "name"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("scalar field not satisfied by unknown dotted key", func(t *testing.T) {
+		type S struct {
+			Name string `schema:"name,required"`
+		}
+		dec := NewDecoder()
+		dec.IgnoreUnknownKeys(true)
+		var dst S
+		err := dec.Decode(&dst, map[string][]string{
+			"name.extra": {"val"},
+		})
+		expected := MultiError{"name": EmptyFieldError{Key: "name"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("nested scalar field bypassed by sibling sharing prefix", func(t *testing.T) {
+		type S struct {
+			Parent struct {
+				B  string `schema:"b,required"`
+				BB string `schema:"bb"`
+			} `schema:"parent"`
+		}
+		var dst S
+		err := NewDecoder().Decode(&dst, map[string][]string{
+			"parent.bb": {"val"},
+		})
+		expected := MultiError{"parent.b": EmptyFieldError{Key: "parent.b"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("required struct field with prefix-sharing sibling struct", func(t *testing.T) {
+		type Inner struct {
+			X string `schema:"x"`
+		}
+		type S struct {
+			A  Inner `schema:"a,required"`
+			AB Inner `schema:"ab"`
+		}
+
+		var missing S
+		err := NewDecoder().Decode(&missing, map[string][]string{
+			"ab.x": {"val"},
+		})
+		expected := MultiError{"a": EmptyFieldError{Key: "a"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+
+		var present S
+		err = NewDecoder().Decode(&present, map[string][]string{
+			"a.x": {"val"},
+		})
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+		if present.A.X != "val" {
+			t.Errorf("got %q, want %q", present.A.X, "val")
+		}
+	})
+
+	t.Run("recursive struct with required pointer field", func(t *testing.T) {
+		type Node struct {
+			Val         int   `schema:"val,required"`
+			Next        *Node `schema:"next,required"`
+			NextSibling *Node `schema:"next_sibling"`
+		}
+
+		var valid Node
+		err := NewDecoder().Decode(&valid, map[string][]string{
+			"val":      {"1"},
+			"next.val": {"2"},
+		})
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+		if valid.Val != 1 || valid.Next == nil || valid.Next.Val != 2 {
+			t.Errorf("unexpected decoded value: %+v", valid)
+		}
+
+		var missing Node
+		err = NewDecoder().Decode(&missing, map[string][]string{
+			"val":              {"1"},
+			"next_sibling.val": {"2"},
+		})
+		expected := MultiError{"next": EmptyFieldError{Key: "next"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("nested required struct field", func(t *testing.T) {
+		type Leaf struct {
+			X string `schema:"x"`
+		}
+		type S struct {
+			Parent struct {
+				Child  Leaf `schema:"child,required"`
+				Child2 Leaf `schema:"child2"`
+			} `schema:"parent"`
+		}
+
+		var valid S
+		err := NewDecoder().Decode(&valid, map[string][]string{
+			"parent.child.x": {"ok"},
+		})
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+		if valid.Parent.Child.X != "ok" {
+			t.Errorf("got %q, want %q", valid.Parent.Child.X, "ok")
+		}
+
+		var missing S
+		err = NewDecoder().Decode(&missing, map[string][]string{
+			"parent.child2.x": {"ok"},
+		})
+		expected := MultiError{"parent.child": EmptyFieldError{Key: "parent.child"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("required slice of structs with prefix-sharing sibling", func(t *testing.T) {
+		type Item struct {
+			ID int `schema:"id"`
+		}
+		type S struct {
+			Item  []Item `schema:"item,required"`
+			Items []Item `schema:"items"`
+		}
+
+		var valid S
+		err := NewDecoder().Decode(&valid, map[string][]string{
+			"item.0.id": {"42"},
+		})
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+		if len(valid.Item) != 1 || valid.Item[0].ID != 42 {
+			t.Errorf("unexpected decoded value: %+v", valid.Item)
+		}
+
+		var missing S
+		err = NewDecoder().Decode(&missing, map[string][]string{
+			"items.0.id": {"42"},
+		})
+		expected := MultiError{"item": EmptyFieldError{Key: "item"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+
+	t.Run("required struct not satisfied by trailing-dot key", func(t *testing.T) {
+		type Inner struct {
+			X string `schema:"x"`
+		}
+		type S struct {
+			A Inner `schema:"a,required"`
+		}
+		dec := NewDecoder()
+		dec.IgnoreUnknownKeys(true)
+		var dst S
+		err := dec.Decode(&dst, map[string][]string{
+			"a.": {"val"},
+		})
+		expected := MultiError{"a": EmptyFieldError{Key: "a"}}
+		if !reflect.DeepEqual(err, expected) {
+			t.Errorf("got %#v, want %#v", err, expected)
+		}
+	})
+}
+
 func TestRequiredFieldIsMissingCorrectError(t *testing.T) {
 	type RM1S struct {
 		A string `schema:"rm1aa,required"`

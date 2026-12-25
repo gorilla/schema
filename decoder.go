@@ -246,13 +246,18 @@ type fieldWithPrefix struct {
 // isEmptyFields returns true if all of specified fields are empty.
 func isEmptyFields(fields []fieldWithPrefix, src map[string][]string) bool {
 	for _, f := range fields {
+		isNested := indirectType(f.typ).Kind() == reflect.Struct || f.isSliceOfStructs
 		for _, path := range f.paths(f.prefix) {
 			v, ok := src[path]
 			if ok && !isEmpty(f.typ, v) {
 				return false
 			}
-			for key := range src {
-				if !isEmpty(f.typ, src[key]) && strings.HasPrefix(key, path) {
+			if !isNested {
+				continue
+			}
+			prefix := path + "."
+			for key, values := range src {
+				if len(key) > len(prefix) && strings.HasPrefix(key, prefix) && !isEmpty(f.typ, values) {
 					return false
 				}
 			}

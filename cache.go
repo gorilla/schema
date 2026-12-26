@@ -74,7 +74,7 @@ func (c *cache) parsePath(p string, t reflect.Type) ([]pathPart, error) {
 			if i+1 > len(keys) {
 				return nil, errInvalidPath
 			}
-			if index64, err = strconv.ParseInt(keys[i], 10, 0); err != nil {
+			if index64, err = strconv.ParseInt(keys[i], 10, 0); err != nil || index64 < 0 {
 				return nil, errInvalidPath
 			}
 			parts = append(parts, pathPart{

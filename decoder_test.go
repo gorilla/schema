@@ -2413,6 +2413,54 @@ func TestDefaultsAreNotSupportedForStructsAndStructSlices(t *testing.T) {
 	}
 }
 
+func TestRequiredFieldsCaseInsensitive(t *testing.T) {
+	t.Run("direct", func(t *testing.T) {
+		for _, key := range []string{"name", "Name", "nAmE"} {
+			var dst struct {
+				Name string `schema:"name,required"`
+			}
+			if err := NewDecoder().Decode(&dst, map[string][]string{key: {"Alice"}}); err != nil {
+				t.Errorf("Decode with key %q returned %v", key, err)
+			}
+			if dst.Name != "Alice" {
+				t.Errorf("Decode with key %q set Name to %q, want Alice", key, dst.Name)
+			}
+		}
+	})
+
+	t.Run("nested", func(t *testing.T) {
+		type Nested struct {
+			Token string `schema:"token,required"`
+		}
+		var dst struct {
+			Nested Nested `schema:"nested"`
+		}
+		if err := NewDecoder().Decode(&dst, map[string][]string{"nested.ToKeN": {"secret"}}); err != nil {
+			t.Fatalf("Decode returned %v for a valid mixed-case nested field", err)
+		}
+		if dst.Nested.Token != "secret" {
+			t.Errorf("nested token = %q, want secret", dst.Nested.Token)
+		}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		var dst struct {
+			Name string `schema:"name,required"`
+		}
+		err := NewDecoder().Decode(&dst, map[string][]string{})
+		if err == nil {
+			t.Fatal("Decode returned no error for a missing required field")
+		}
+		var gotErr MultiError
+		if !errors.As(err, &gotErr) {
+			t.Fatalf("decoder error is not of type %T", gotErr)
+		}
+		if _, ok := gotErr["name"].(EmptyFieldError); !ok {
+			t.Errorf("error for name is %T, want EmptyFieldError", gotErr["name"])
+		}
+	})
+}
+
 func TestDecoder_MaxSize(t *testing.T) {
 	t.Parallel()
 

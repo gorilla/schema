@@ -2413,6 +2413,51 @@ func TestDefaultsAreNotSupportedForStructsAndStructSlices(t *testing.T) {
 	}
 }
 
+func TestDecoder_NegativeSliceIndex(t *testing.T) {
+	type Nested struct {
+		Val int
+	}
+	type NestedSlices struct {
+		Values []Nested
+	}
+
+	for _, index := range []string{"-1", "-2"} {
+		for _, ignoreUnknown := range []bool{false, true} {
+			index := index
+			ignoreUnknown := ignoreUnknown
+			t.Run(fmt.Sprintf("index=%s/ignoreUnknown=%t", index, ignoreUnknown), func(t *testing.T) {
+				var dst NestedSlices
+				decoder := NewDecoder()
+				decoder.IgnoreUnknownKeys(ignoreUnknown)
+
+				path := "Values." + index + ".Val"
+				err := decoder.Decode(&dst, map[string][]string{path: {"attack"}})
+				if len(dst.Values) != 0 {
+					t.Errorf("negative index modified destination: %+v", dst.Values)
+				}
+
+				if ignoreUnknown {
+					if err != nil {
+						t.Fatalf("Decode returned an error for ignored invalid path: %v", err)
+					}
+					return
+				}
+
+				if err == nil {
+					t.Fatal("Decode returned no error for a negative slice index")
+				}
+				var gotErr MultiError
+				if !errors.As(err, &gotErr) {
+					t.Fatalf("decoder error is not of type %T", gotErr)
+				}
+				if _, ok := gotErr[path].(UnknownKeyError); !ok {
+					t.Errorf("error for %q is %T, want UnknownKeyError", path, gotErr[path])
+				}
+			})
+		}
+	}
+}
+
 func TestDecoder_MaxSize(t *testing.T) {
 	t.Parallel()
 

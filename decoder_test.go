@@ -742,6 +742,70 @@ type S8 struct {
 	ID string `json:"id"`
 }
 
+func TestRequiredUsesEffectiveScalarValue(t *testing.T) {
+	for _, zeroEmpty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ZeroEmpty=%t", zeroEmpty), func(t *testing.T) {
+			for _, test := range []struct {
+				name      string
+				names     []string
+				counts    []string
+				wantName  string
+				wantCount int
+				wantErr   MultiError
+			}{
+				{
+					name:      "last values nonempty",
+					names:     []string{"", "valid"},
+					counts:    []string{"", "0"},
+					wantName:  "valid",
+					wantCount: 0,
+				},
+				{
+					name:      "last values empty",
+					names:     []string{"valid", ""},
+					counts:    []string{"0", ""},
+					wantName:  "",
+					wantCount: 0,
+					wantErr: MultiError{
+						"name":  EmptyFieldError{Key: "name"},
+						"count": EmptyFieldError{Key: "count"},
+					},
+				},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					var dst struct {
+						Name  string `schema:"name,required"`
+						Count int    `schema:"count,required"`
+					}
+					decoder := NewDecoder()
+					decoder.ZeroEmpty(zeroEmpty)
+					err := decoder.Decode(&dst, map[string][]string{
+						"name":  test.names,
+						"count": test.counts,
+					})
+					var gotErr MultiError
+					if err != nil {
+						var ok bool
+						gotErr, ok = err.(MultiError)
+						if !ok {
+							t.Fatalf("Decode error type = %T, want MultiError: %v", err, err)
+						}
+					}
+					if !reflect.DeepEqual(gotErr, test.wantErr) {
+						t.Errorf("Decode error = %#v, want %#v", gotErr, test.wantErr)
+					}
+					if dst.Name != test.wantName {
+						t.Errorf("Name = %q, want %q", dst.Name, test.wantName)
+					}
+					if dst.Count != test.wantCount {
+						t.Errorf("Count = %d, want %d", dst.Count, test.wantCount)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestSetAliasTag(t *testing.T) {
 	data := map[string][]string{
 		"id": {"foo"},

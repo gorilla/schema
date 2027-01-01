@@ -723,6 +723,90 @@ type S7 struct {
 	ID string
 }
 
+func TestDecoderShadowedPromotedField(t *testing.T) {
+	type Embedded struct {
+		IsAdmin bool
+	}
+	type IgnoredAccount struct {
+		Embedded
+		IsAdmin bool `schema:"-"`
+	}
+	type RenamedAccount struct {
+		Embedded
+		IsAdmin bool `schema:"outer_is_admin"`
+	}
+	type PlainAccount struct {
+		Embedded
+		IsAdmin bool
+	}
+
+	unknownIsAdmin := MultiError{"IsAdmin": UnknownKeyError{Key: "IsAdmin"}}
+
+	t.Run("ignored promoted name", func(t *testing.T) {
+		var dst IgnoredAccount
+		err := NewDecoder().Decode(&dst, map[string][]string{"IsAdmin": {"true"}})
+		if !reflect.DeepEqual(err, unknownIsAdmin) {
+			t.Fatalf("Decode error = %#v, want %#v", err, unknownIsAdmin)
+		}
+		if dst.IsAdmin || dst.Embedded.IsAdmin {
+			t.Fatalf("promoted name mutated ignored shadowed field: %+v", dst)
+		}
+	})
+
+	t.Run("ignored promoted name with unknown keys ignored", func(t *testing.T) {
+		var dst IgnoredAccount
+		decoder := NewDecoder()
+		decoder.IgnoreUnknownKeys(true)
+		if err := decoder.Decode(&dst, map[string][]string{"IsAdmin": {"true"}}); err != nil {
+			t.Fatalf("Decode returned error: %v", err)
+		}
+		if dst.IsAdmin || dst.Embedded.IsAdmin {
+			t.Fatalf("promoted name mutated ignored shadowed field: %+v", dst)
+		}
+	})
+
+	t.Run("canonical embedded path", func(t *testing.T) {
+		var dst IgnoredAccount
+		if err := NewDecoder().Decode(&dst, map[string][]string{"Embedded.IsAdmin": {"true"}}); err != nil {
+			t.Fatalf("Decode returned error: %v", err)
+		}
+		if dst.IsAdmin || !dst.Embedded.IsAdmin {
+			t.Fatalf("canonical path mutated wrong field: %+v", dst)
+		}
+	})
+
+	t.Run("renamed promoted name", func(t *testing.T) {
+		var dst RenamedAccount
+		err := NewDecoder().Decode(&dst, map[string][]string{"IsAdmin": {"true"}})
+		if !reflect.DeepEqual(err, unknownIsAdmin) {
+			t.Fatalf("Decode error = %#v, want %#v", err, unknownIsAdmin)
+		}
+		if dst.IsAdmin || dst.Embedded.IsAdmin {
+			t.Fatalf("promoted name mutated renamed shadowed field: %+v", dst)
+		}
+	})
+
+	t.Run("explicit outer alias", func(t *testing.T) {
+		var dst RenamedAccount
+		if err := NewDecoder().Decode(&dst, map[string][]string{"outer_is_admin": {"true"}}); err != nil {
+			t.Fatalf("Decode returned error: %v", err)
+		}
+		if !dst.IsAdmin || dst.Embedded.IsAdmin {
+			t.Fatalf("explicit outer alias mutated wrong field: %+v", dst)
+		}
+	})
+
+	t.Run("plain outer field", func(t *testing.T) {
+		var dst PlainAccount
+		if err := NewDecoder().Decode(&dst, map[string][]string{"IsAdmin": {"true"}}); err != nil {
+			t.Fatalf("Decode returned error: %v", err)
+		}
+		if !dst.IsAdmin || dst.Embedded.IsAdmin {
+			t.Fatalf("plain outer field mutated wrong field: %+v", dst)
+		}
+	})
+}
+
 func TestMultipleValues(t *testing.T) {
 	data := map[string][]string{
 		"ID": {"0", "1"},

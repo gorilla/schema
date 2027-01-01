@@ -129,8 +129,13 @@ func (c *cache) get(t reflect.Type) *structInfo {
 func (c *cache) create(t reflect.Type, parentAlias string) *structInfo {
 	info := &structInfo{}
 	var anonymousInfos []*structInfo
+	// Track every direct Go field name, including ignored and unsupported fields,
+	// so promoted metadata cannot resolve to a shadowing outer field.
+	directNames := make(map[string]bool, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
-		if f := c.createField(t.Field(i), parentAlias); f != nil {
+		field := t.Field(i)
+		directNames[field.Name] = true
+		if f := c.createField(field, parentAlias); f != nil {
 			info.fields = append(info.fields, f)
 			if ft := indirectType(f.typ); ft.Kind() == reflect.Struct && f.isAnonymous {
 				anonymousInfos = append(anonymousInfos, c.create(ft, f.canonicalAlias))
@@ -142,6 +147,9 @@ func (c *cache) create(t reflect.Type, parentAlias string) *structInfo {
 		others = append(others, anonymousInfos[:i]...)
 		others = append(others, anonymousInfos[i+1:]...)
 		for _, f := range a.fields {
+			if directNames[f.name] {
+				continue
+			}
 			if !containsAlias(others, f.alias) {
 				info.fields = append(info.fields, f)
 			}

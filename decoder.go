@@ -252,13 +252,22 @@ func isEmptyFields(fields []fieldWithPrefix, src map[string][]string) bool {
 				return false
 			}
 			for key := range src {
-				if !isEmpty(f.typ, src[key]) && strings.HasPrefix(key, path) {
+				if !isEmpty(f.typ, src[key]) && hasPrefixFold(key, path) {
 					return false
 				}
 			}
 		}
 	}
 	return true
+}
+
+// hasPrefixFold reports whether s begins with prefix using the same
+// case-insensitive matching as field lookup.
+func hasPrefixFold(s, prefix string) bool {
+	if len(s) < len(prefix) {
+		return false
+	}
+	return strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 // isEmpty returns true if value is empty for specific type
